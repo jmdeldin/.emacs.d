@@ -864,6 +864,7 @@ local =cmark-gfm= command with GitHub Flavored Markdown extensions.
     :mode ("\\.md\\'" "\\.markdown\\'")
     :init
     (setq markdown-split-window-direction 'right)
+    (setq markdown-live-preview-delete-export 'delete-on-destroy)
     :config
     (setq markdown-command
           (append
@@ -919,7 +920,7 @@ Support editing mixed mode files, like ERB templates.
            ("C-c l" . org-store-link)
            ("C-c a" . org-agenda)
            ("C-c c" . org-capture)
-           ("C-c b" . org-iswitchb)
+           ("C-c b" . org-switchb)
            ("C-c C-x h" . org-html-export-to-html)
            ;; for terminals -- TAB does not work
            ("C-x t" . org-cycle))
@@ -949,19 +950,23 @@ Use Org-Mode for the =*scratch*= buffer:
 #+end_src
 
 *** Paths
-This configuration assumes org files live in the =~/org= directory. You can
-customize it by setting these variables in =../local/local.el=:
+This configuration assumes org files live in the =~/org= directory. Override
+=jm/org-directory= in =local/local.el= to change the base path; all other paths
+derive from it automatically.
 #+BEGIN_SRC emacs-lisp
-  (setq org-directory "~/org")
-  (setq org-default-notes-file "~/org/capture.org")
-  (setq org-journal-file "~/org/journal.org.gpg")
-  (setq org-work-journal-file "~/org/work.org")
-  (setq org-log-file "~/org/log.org")
-  (setq org-notes-file "~/org/notes.org")
+  ;; Override in local/local.el, e.g.:
+  ;;   (setq org-directory (expand-file-name "~/now/jmd/priv/org"))
+  (setq jm/org-directory (expand-file-name "~/org"))
+  (make-directory org-directory t)
+  (setq org-default-notes-file (expand-file-name "capture.org" jm/org-directory))
+  (setq org-journal-file       (expand-file-name "journal.org.gpg" jm/org-directory))
+  (setq org-work-journal-file  (expand-file-name "work.org" jm/org-directory))
+  (setq org-log-file           (expand-file-name "log.org" jm/org-directory))
+  (setq org-notes-file         (expand-file-name "notes.org" jm/org-directory))
   (setq org-archive-location "archive/%s_archive::")
-  (setq org-agenda-files (filter (lambda (fn)
-                                   (not (string-match (rx "#") fn)))
-                                 (file-expand-wildcards org-directory)))
+  (setq org-agenda-files
+        (seq-filter (lambda (fn) (not (string-match-p "#" fn)))
+                    (file-expand-wildcards (expand-file-name "*.org" jm/org-directory))))
 #+END_SRC
 
 *** Capture Templates
@@ -984,17 +989,17 @@ Hit =C-c c= to trigger these:
   (setq org-capture-templates
         '(("t" "TODO" entry (file+headline org-default-notes-file "Tasks")
            "* TODO %^{Task} %^g \n%U \n%?")
-          ("w" "Work Journal" entry (file+datetree org-work-journal-file)
+          ("w" "Work Journal" entry (file+olp+datetree org-work-journal-file)
            "* %^{Title}\n%U \n%?\n")
-          ("j" "Journal" entry (file+datetree org-journal-file)
+          ("j" "Journal" entry (file+olp+datetree org-journal-file)
            "* %^{Title}\n%U \n%?\n")
           ("n" "Notes" entry (file+function org-notes-file jm/find-org-headline)
            "* %^{Title}\n%U \n%?"
            :empty-lines 1)
           ("d" "Appointment" entry (file+headline org-default-notes-file "Tasks")
             "* TODO %^{Description} %^g\n%?\nSCHEDULED: %t\n%i\n%a")
-          ("l" "Log" entry (file+datetree+prompt org-log-file)
-           "* %^{Task} %^g\n%?" :clock-in t :clock-resume t)
+          ("l" "Log" entry (file+olp+datetree org-log-file)
+           "* %^{Task} %^g\n%?" :clock-in t :clock-resume t :time-prompt t)
           ))
 #+END_SRC
 
@@ -1340,6 +1345,7 @@ detected project root; the other built-in project commands remain available
 under the same prefix.
 #+BEGIN_SRC emacs-lisp
   (require 'project)
+  (setq project-list-file (jm/local-path "projects"))
   (keymap-set global-map "C-x p" project-prefix-map)
 #+END_SRC
 
