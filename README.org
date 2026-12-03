@@ -768,9 +768,6 @@ For GUIs:
 
 * Languages
 ** Tree-sitter
-Use Emacs' built-in tree-sitter support. Keep local grammars available for
-the native tree-sitter modes configured below; grammar installation is an
-explicit setup step rather than work on every file visit.
 #+BEGIN_SRC emacs-lisp
   (require 'treesit)
   (add-to-list 'treesit-extra-load-path (jm/local-path "tree-sitter"))
@@ -854,10 +851,20 @@ Produce PDFs instead of DVIs
 #+END_SRC
 
 ** Markdown
-Press =C-c C-c l= to toggle the live preview. It opens in the right-hand
-window and refreshes when the Markdown buffer is saved. Rendering uses the
-local =cmark-gfm= command with GitHub Flavored Markdown extensions.
+Press =C-c C-c l= to export to HTML and open in the system browser. Mermaid
+diagrams are rendered using the locally-installed =mermaid.min.js= bundled with
+=@mermaid-js/mermaid-cli=. Re-run =C-c C-c l= after saving to refresh.
+
+*Prerequisite:* =npm install -g @mermaid-js/mermaid-cli=
+
 #+BEGIN_SRC emacs-lisp
+  (defun jm/mermaid-js-path ()
+    "Return path to mermaid.min.js from the global @mermaid-js/mermaid-cli install."
+    (let ((npm-root (string-trim (shell-command-to-string "npm root -g 2>/dev/null"))))
+      (expand-file-name
+       "@mermaid-js/mermaid-cli/node_modules/mermaid/dist/mermaid.min.js"
+       npm-root)))
+
   (use-package markdown-mode
     :pin melpa-stable
     :ensure t
@@ -881,6 +888,24 @@ local =cmark-gfm= command with GitHub Flavored Markdown extensions.
                  "--github-pre-lang"
                  "--full-info-string"
                  "--table-prefer-style-attributes")))
+    ;; cmark-gfm with --github-pre-lang emits <pre lang="mermaid"><code>; rewrite
+
+    (setq markdown-xhtml-header-content
+          (concat
+           "<script src=\"file://" (jm/mermaid-js-path) "\"></script>\n"
+           "<script>\n"
+           "document.addEventListener('DOMContentLoaded', () => {\n"
+           "  document.querySelectorAll('pre[lang=\"mermaid\"]').forEach(pre =>\n"
+           "    pre.replaceWith(Object.assign(document.createElement('pre'),\n"
+           "      { className: 'mermaid', textContent: pre.textContent })));\n"
+           "  mermaid.initialize({ startOnLoad: false });\n"
+           "  mermaid.run();\n"
+           "});\n"
+           "</script>"))
+    (setq markdown-live-preview-window-function
+          (lambda (file)
+            (browse-url-default-macosx-browser (concat "file://" (expand-file-name file)))
+            nil))
     :bind (:map markdown-mode-map
                 ("C-c C-c l" . markdown-live-preview-mode)))
 #+END_SRC
@@ -957,7 +982,7 @@ derive from it automatically.
   ;; Override in local/local.el, e.g.:
   ;;   (setq org-directory (expand-file-name "~/now/jmd/priv/org"))
   (setq jm/org-directory (expand-file-name "~/org"))
-  (make-directory org-directory t)
+  (make-directory jm/org-directory t)
   (setq org-default-notes-file (expand-file-name "capture.org" jm/org-directory))
   (setq org-journal-file       (expand-file-name "journal.org.gpg" jm/org-directory))
   (setq org-work-journal-file  (expand-file-name "work.org" jm/org-directory))
@@ -1111,42 +1136,56 @@ Fix indentation for lines not starting statements (e.g., hash members)
   #+end_src
 ** Ruby
 #+BEGIN_SRC emacs-lisp
-  (setq ruby-insert-encoding-magic-comment nil)
+    (setq ruby-insert-encoding-magic-comment nil)
 
-  (use-package rspec-mode
-    :pin melpa-stable
-    :ensure t
-    :bind (:map ruby-ts-mode-map ("C-c , x" . rspec-verify-single))
-    :config
-    (setq rspec-use-rake-when-possible nil)
-    (setq rspec-use-spring-when-possible t))
+    (use-package rspec-mode
+      :pin melpa-stable
+      :ensure t
+      :bind (:map ruby-ts-mode-map
+                  ("C-c , x" . rspec-verify-single)
+                  ("C-c , t" . rspec-toggle-spec-and-target))
+      :config
+      (setq rspec-use-rake-when-possible nil)
+      (setq rspec-use-spring-when-possible t))
 
-  (use-package ruby-ts-mode
-    :mode
-    ("\\.rb\\'" "\\.rake\\'" "Capfile" "Gemfile" "Guardfile" "Rakefile" "\\.ru\\'")
-    :preface
-    (defun jm/run-ruby-buffer ()
-      "Run the current Ruby script and switch focus back to the script."
-      (interactive)
-      (ruby-compilation-this-buffer)
-      (other-window -1))
-    :bind (:map ruby-ts-mode-map ("C-c C-c" . jm/run-ruby-buffer))
-    :interpreter "ruby"
-    :config
-    (rspec-mode t))
+    (use-package ruby-ts-mode
+      :init
+      (unless (treesit-language-available-p 'ruby)
+        (let* ((src (make-temp-file "ts-ruby" t))
+               (out (expand-file-name "libtree-sitter-ruby.dylib"
+                                      (jm/local-path "tree-sitter"))))
+          (make-directory (file-name-directory out) t)
+          (call-process "git" nil nil nil
+                        "clone" "--depth=1"
+                        "https://github.com/tree-sitter/tree-sitter-ruby" src)
+          (apply #'call-process "cc" nil nil nil
+                 `("-shared" "-fPIC" ,(format "-I%s/src" src) "-o" ,out
+                   ,@(directory-files (format "%s/src" src) t "\\.c\\'")))))
+      :mode
+      ("\\.rb\\'" "\\.rake\\'" "Capfile" "Gemfile" "Guardfile" "Rakefile" "\\.ru\\'")
+      :preface
+      (defun jm/run-ruby-buffer ()
+        "Run the current Ruby script and switch focus back to the script."
+        (interactive)
+        (ruby-compilation-this-buffer)
+        (other-window -1))
+      :bind (:map ruby-ts-mode-map ("C-c C-c" . jm/run-ruby-buffer))
+      :interpreter "ruby"
+      :config
+      (rspec-mode t))
 
-  (use-package ruby-compilation
-    :pin melpa-stable
-    :ensure t
-    :defer t)
+    (use-package ruby-compilation
+      :pin melpa-stable
+      :ensure t
+      :defer t)
 
-  (use-package inf-ruby
-    :pin melpa-stable
-    :defer t
-    :ensure t
-    :init
-    ;; for binding.pry to work
-    (add-hook 'after-init-hook 'inf-ruby-switch-setup))
+    (use-package inf-ruby
+      :pin melpa-stable
+      :defer t
+      :ensure t
+      :init
+      ;; for binding.pry to work
+      (add-hook 'after-init-hook 'inf-ruby-switch-setup))
 #+END_SRC
 
 ** Scheme
@@ -1188,9 +1227,11 @@ There are far too many ways to configure which browser to use in emacs.
 xdg-open should be the default but alas, we need this:
 
 #+BEGIN_SRC emacs-lisp
-  (setq shr-external-browser 'browse-url-xdg-open)
-  (setq browse-url-browser-function 'browse-url-generic
-        browse-url-generic-program "sensible-browser")
+  (if (eq system-type 'darwin)
+      (setq browse-url-browser-function 'browse-url-default-macosx-browser)
+    (setq shr-external-browser 'browse-url-xdg-open)
+    (setq browse-url-browser-function 'browse-url-generic
+          browse-url-generic-program "sensible-browser"))
 #+END_SRC
 
 ** Clock
