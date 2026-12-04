@@ -851,7 +851,7 @@ Produce PDFs instead of DVIs
 #+END_SRC
 
 ** Markdown
-Press =C-c C-c l= to export to HTML and open in the system browser. Mermaid
+Press =C-c C-c l= to export to HTML and open in the system browser, or =C-c C-c b= to preview in an eww buffer. Mermaid
 diagrams are rendered using the locally-installed =mermaid.min.js= bundled with
 =@mermaid-js/mermaid-cli=. Re-run =C-c C-c l= after saving to refresh.
 
@@ -906,8 +906,14 @@ diagrams are rendered using the locally-installed =mermaid.min.js= bundled with
           (lambda (file)
             (browse-url-default-macosx-browser (concat "file://" (expand-file-name file)))
             nil))
+    (defun jm/markdown-live-preview-eww ()
+      "Preview markdown in an eww buffer."
+      (interactive)
+      (let ((markdown-live-preview-window-function #'markdown-live-preview-window-eww))
+        (markdown-live-preview-mode 1)))
     :bind (:map markdown-mode-map
-                ("C-c C-c l" . markdown-live-preview-mode)))
+                ("C-c C-c l" . markdown-live-preview-mode)
+                ("C-c C-c b" . jm/markdown-live-preview-eww)))
 #+END_SRC
 
 ** Nginx
