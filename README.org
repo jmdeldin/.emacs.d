@@ -1366,7 +1366,11 @@ I tend to keep man pages pretty narrow
     :config
     (setq magit-refresh-status-buffer nil)
     (setq magit-diff-refine-hunk nil)
-    (setq magit-save-repository-buffers 'dontask))
+    (setq magit-save-repository-buffers 'dontask)
+    (add-hook 'magit-blame-mode-hook
+              (lambda ()
+                (when magit-blame-mode
+                  (evil-local-set-key 'normal "q" #'magit-blame-quit)))))
 #+END_SRC
 
 ** MOTD
