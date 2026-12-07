@@ -35,3 +35,15 @@ Do not propose a change unless you have run it and confirmed the output is corre
   cross-platform guards unless explicitly requested.
 - Keep changes minimal and direct. Do not add packages or abstractions to solve
   a problem that can be solved inline.
+
+## Tree-sitter grammars
+
+**Always use `treesit-install-language-grammar` — never manually clone and
+compile grammars.** Emacs 29+ ships this API for a reason: it handles
+compilation flags, ABI compatibility, and output paths correctly.
+
+To add a new language:
+1. Add an entry to `treesit-language-source-alist` in the Tree-sitter section.
+2. Call `(jm/ensure-ts-grammar 'lang)` before the mode is used.
+
+That's it. Do not write `call-process "git"` or `call-process "cc"` by hand.
